@@ -1,0 +1,19 @@
+# Normalise line endings.
+#
+# These files are consumed on Linux nodes: Ansible YAML, shell scripts and the
+# NetworkManager keyfiles the templates produce. Committing CRLF into any of
+# them is at best untidy and at worst breaks a shebang or a keyfile parser, so
+# pin LF in the repository regardless of the platform they are edited on.
+#
+# Windows working copies may still check out CRLF for ordinary text; what
+# matters is that what lands in a commit, and therefore on a node, is LF.
+
+* text=auto eol=lf
+
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.j2    text eol=lf
+*.cfg   text eol=lf
+*.md    text eol=lf
+*.sh    text eol=lf
+*.py    text eol=lf

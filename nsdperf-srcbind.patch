@@ -1,0 +1,114 @@
+--- a/nsdperf.C
++++ b/nsdperf.C
+@@ -6023,6 +6023,96 @@
+ }
+ 
+ 
++// Local patch (GPFS-tooling, tools/nsdperf): choose the source address of
++// outgoing TCP connections.  Stock nsdperf lets the kernel pick it, which
++// defeats multi-rail testing where every rail has its own address and its
++// own routing table (source-based routing).
++//
++//   NSDPERF_SRC_MAP="DEST=SRC[@DEV],DEST=SRC[@DEV],..."
++//
++// Each connection to DEST is bound to local address SRC (and, with @DEV,
++// to the device DEV with SO_BINDTODEVICE) before connect().  A destination
++// not in the list is left to the kernel.  Unset, nothing changes.
++struct SrcBind
++{
++  string dst, src, dev;
++};
++static vector<SrcBind> srcBinds;
++static bool srcBindsLoaded = false;
++
++static void loadSrcBinds()
++{
++  if (srcBindsLoaded)
++    return;
++  srcBindsLoaded = true;
++  const char *envP = getenv("NSDPERF_SRC_MAP");
++  if (envP == NULL)
++    return;
++  string all(envP);
++  size_t pos = 0;
++  while (pos <= all.size())
++  {
++    size_t comma = all.find(',', pos);
++    if (comma == string::npos)
++      comma = all.size();
++    string item = all.substr(pos, comma - pos);
++    pos = comma + 1;
++    size_t eq = item.find('=');
++    if (eq == string::npos || eq == 0)
++      continue;
++    SrcBind sb;
++    sb.dst = item.substr(0, eq);
++    sb.src = item.substr(eq + 1);
++    size_t at = sb.src.find('@');
++    if (at != string::npos)
++    {
++      sb.dev = sb.src.substr(at + 1);
++      sb.src = sb.src.substr(0, at);
++    }
++    srcBinds.push_back(sb);
++  }
++}
++
++// Bind sock to the source chosen for dst.  Returns an error message on failure.
++static string bindSource(Sock sock, const IpAddr &dst)
++{
++  loadSrcBinds();
++  string d = dst.toString();
++  for (size_t i = 0; i < srcBinds.size(); i++)
++  {
++    if (srcBinds[i].dst != d)
++      continue;
++    if (!srcBinds[i].dev.empty() &&
++        setsockopt(sock, SOL_SOCKET, SO_BINDTODEVICE, srcBinds[i].dev.c_str(),
++                   srcBinds[i].dev.size() + 1) < 0)
++      return "SO_BINDTODEVICE " + srcBinds[i].dev + ": " + geterr(errno);
++    sockaddr_storage ss;
++    memset(&ss, 0, sizeof(ss));
++    socklen_t len;
++    if (dst.getFamily() == AF_INET6)
++    {
++      sockaddr_in6 *s6 = reinterpret_cast<sockaddr_in6 *>(&ss);
++      s6->sin6_family = AF_INET6;
++      if (inet_pton(AF_INET6, srcBinds[i].src.c_str(), &s6->sin6_addr) != 1)
++        return "NSDPERF_SRC_MAP: bad source address " + srcBinds[i].src;
++      len = sizeof(sockaddr_in6);
++    }
++    else
++    {
++      sockaddr_in *s4 = reinterpret_cast<sockaddr_in *>(&ss);
++      s4->sin_family = AF_INET;
++      if (inet_pton(AF_INET, srcBinds[i].src.c_str(), &s4->sin_addr) != 1)
++        return "NSDPERF_SRC_MAP: bad source address " + srcBinds[i].src;
++      len = sizeof(sockaddr_in);
++    }
++    if (bind(sock, reinterpret_cast<sockaddr *>(&ss), len) < 0)
++      return "bind to source " + srcBinds[i].src + ": " + geterr(errno);
++    return "";
++  }
++  return "";
++}
++
++
+ // Create a TCP connection to target node.  Return error message if failure.
+ string Target::makeConnection()
+ {
+@@ -6042,6 +6132,14 @@
+   if (setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on)) < 0)
+     Errorm("setsockopt TCP_NODELAY");
+ 
++  // Local patch: source address for this destination (NSDPERF_SRC_MAP)
++  errmsg = bindSource(sock, iaddr);
++  if (!errmsg.empty())
++  {
++    close(sock);
++    return errmsg;
++  }
++
+   // Make the connection
+   sockaddr_storage saddr;
+   rc = connect(sock, iaddr.toSockaddr(port, &saddr), iaddr.getSocklen());
