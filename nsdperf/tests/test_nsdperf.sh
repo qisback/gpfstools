@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for nsdperf-srcbind: the patch applies, builds, and really binds the source.
 #
-#   NSDPERF_C=/path/to/nsdperf.C tests/test_nsdperf.sh
+#   NSDPERF_C=/path/to/nsdperf.C nsdperf/tests/test_nsdperf.sh
 #
 # nsdperf.C is IBM's and is not in this repo. Take it from the gpfs.base package
 # (/usr/lpp/mmfs/samples/net/nsdperf.C) or the media. Without it the source-
