@@ -1,0 +1,14 @@
+{
+  "Profiles": {
+    "default": {
+      "Server": "gpfs-server.example.com",
+      "Port": 443,
+      "ApiVersion": "v2",
+      "UseSsl": true,
+      "SkipCertificateCheck": false,
+      "TimeoutSeconds": 30,
+      "Username": "admin"
+    }
+  },
+  "ActiveProfile": "default"
+}
